@@ -259,6 +259,7 @@ All topics are published under the configured `namespace` (default `vicon`) and 
 
 ```text
 /<namespace>/<subject_name>/<segment_name>
+/<namespace>/<subject_name>/<segment_name>/acquisition_estimate
 ```
 
 Examples:
@@ -269,12 +270,14 @@ Examples:
 #### Message types
 
 - **Pose per tracked entity:** `geometry_msgs/msg/PoseStamped`
+- **Acquisition estimate per tracked entity:** `geometry_msgs/msg/PoseStamped` on the separate `/acquisition_estimate` suffix. This has the same pose and an estimated earlier stamp; the original pose topic keeps its receipt-time stamp.
 - **TF:** dynamic transforms for each `<subject_name>_<segment_name>` frame (see TF tree section below).
 
 #### Notes
 
 - `<subject_name>` and `<segment_name>` are taken verbatim from Vicon Tracker.
 - Topic frequency depends on your Vicon system and client configuration.
+- The acquisition estimate subtracts SDK 1.12 `GetLatencyTotal()` from the local time immediately after `GetFrame()`. The observed SDK samples include processing, delivery and `Network Transmission`; their reference to camera exposure has not been independently verified. Frames with missing or invalid latency do not publish on `/acquisition_estimate`; the original pose topic remains available. Do not treat the estimate as a hardware-synchronized camera exposure time.
 
 #### QoS
 

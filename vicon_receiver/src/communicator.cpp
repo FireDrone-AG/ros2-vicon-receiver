@@ -1,4 +1,5 @@
 #include "vicon_receiver/communicator.hpp"
+#include <cmath>
 
 using namespace ViconDataStreamSDK::CPP;
 
@@ -150,6 +151,7 @@ void Communicator::get_frame()
 {
     // Request a new frame
     auto frame_result = vicon_client.GetFrame();
+    auto received_stamp = this->get_clock()->now();
     Output_GetFrameNumber frame_number = vicon_client.GetFrameNumber();
 
     // Get the number of subjects in the frame
@@ -163,7 +165,34 @@ void Communicator::get_frame()
             "Vicon GetFrame did not return success; frame_number=%u subject_count=%u",
             frame_number.FrameNumber,
             subject_count);
+        return;
     }
+
+    if (frame_number.Result == Result::Success &&
+        frame_number.FrameNumber == last_frame_number)
+    {
+        return;
+    }
+    if (frame_number.Result == Result::Success)
+    {
+        last_frame_number = frame_number.FrameNumber;
+    }
+
+    // SDK 1.12 reports processing, delivery and network stages; its camera
+    // time reference has not been independently verified (2026-11-16 probe).
+    auto latency = vicon_client.GetLatencyTotal();
+    bool timing_valid = frame_number.Result == Result::Success &&
+                        latency.Result == Result::Success &&
+                        std::isfinite(latency.Total) &&
+                        latency.Total > 0.0 && latency.Total <= 0.1;
+    if (!timing_valid)
+    {
+        RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                             "Vicon frame %u has no valid acquisition estimate",
+                             frame_number.FrameNumber);
+    }
+    auto frame_stamp = timing_valid ?
+        received_stamp - rclcpp::Duration::from_seconds(latency.Total) : received_stamp;
 
     map<string, Publisher>::iterator pub_it;
 
@@ -202,8 +231,7 @@ void Communicator::get_frame()
             // Build a TF message for this segment
             geometry_msgs::msg::TransformStamped tf_msg;
 
-            // Use node clock to timestamp the transform
-            tf_msg.header.stamp = this->get_clock()->now();
+            tf_msg.header.stamp = received_stamp;
 
             // Parent and child frames: Vicon global origin -> subject_segment
             tf_msg.header.frame_id = vicon_frame;
@@ -255,6 +283,13 @@ void Communicator::get_frame()
 
                         // Publish the transformed pose
                         pub.publish(global_pose_msg);
+                        if (timing_valid)
+                        {
+                            auto estimated_pose_msg = global_pose_msg;
+                            estimated_pose_msg.header.stamp = frame_stamp;
+                            acquisition_pub_map.at(subject_name + "/" + segment_name)
+                                .publish(estimated_pose_msg);
+                        }
                     }
                 }
                 else
@@ -270,6 +305,8 @@ void Communicator::get_frame()
                         std::string msg = "Creating publisher for segment " + segment_name + " from subject " + subject_name;
                         cout << msg << endl;
                         pub_map.insert(std::map<std::string, Publisher>::value_type(key, Publisher(topic_name, this)));
+                        acquisition_pub_map.insert(std::map<std::string, Publisher>::value_type(
+                            key, Publisher(topic_name + "/acquisition_estimate", this)));
                         pending_publishers.erase(key);
                     }
                 }

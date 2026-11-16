@@ -29,11 +29,13 @@ class Communicator : public rclcpp::Node
 {
 private:
     ViconDataStreamSDK::CPP::Client vicon_client;
+    unsigned int last_frame_number = 0;
 
     string hostname;
     unsigned int buffer_size;
     string ns_name;
     map<string, Publisher> pub_map;
+    map<string, Publisher> acquisition_pub_map;
     boost::mutex mutex;
     std::set<std::string> pending_publishers;
     
