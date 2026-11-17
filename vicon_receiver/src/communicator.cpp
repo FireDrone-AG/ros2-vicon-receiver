@@ -359,7 +359,14 @@ int main(int argc, char** argv)
     // Continuously retrieve frames while ROS 2 is running
     while (rclcpp::ok()){
         node->get_frame();
-        rclcpp::spin_some(node);
+        try {
+            rclcpp::spin_some(node);
+        } catch (const rclcpp::exceptions::RCLError &) {
+            if (rclcpp::ok()) {
+                throw;
+            }
+            break;
+        }
         loop_rate.sleep();
     }
 
